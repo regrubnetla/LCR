@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>[hidden]{display:none!important}body{margin:0;min-height:100vh}</style>
+<title>Left Center Right</title>
+<meta name="claude:search" content="Left Center Right (LCR) dice game with tumbling 3D dice, sound and confetti. Play on one phone with 3 to 8 players and computer opponents, or join a shared online table from separate devices. Last player holding money wins.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Inter:wght@400;600;700&display=swap">
+<style>
+/* one dark casino look: round table, tumbling dice, one huge button */
+:root{--bg:#14082b;--fg:#fff6e9;--mute:#b9a8dd;--card:#24104a;--line:#4b2a86;--gold:#ffd23f;--hot:#ff2e88;--cyan:#27e0d0;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:radial-gradient(circle at 50% 0,#3a1470,var(--bg) 60%) fixed var(--bg);color:var(--fg);font:16px/1.4 Inter,system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px;overflow-x:hidden}
+main{max-width:420px;margin:0 auto;display:grid;gap:14px}
+h1{font:400 30px/1.05 Bungee,Impact,sans-serif;margin:0;text-align:center;color:var(--gold);text-shadow:3px 3px 0 var(--hot)}
+p{margin:0;color:var(--mute);text-align:center}
+section,#seats{display:grid;gap:10px}
+button,input{font:inherit;color:var(--fg);border-radius:12px;border:2px solid var(--line);background:var(--card);padding:10px 12px;min-width:0}
+button{cursor:pointer;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+.big{background:var(--hot);border-color:var(--hot);color:#fff;font:400 22px Bungee,Impact,sans-serif;padding:18px;box-shadow:0 6px 0 #9c0f50}
+.big:active:not(:disabled){transform:translateY(4px);box-shadow:0 2px 0 #9c0f50}
+.row{display:grid;grid-template-columns:1fr auto auto;gap:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.two button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#2a1600}
+#table{position:relative;aspect-ratio:1;width:100%}
+#felt{position:absolute;inset:14%;border-radius:50%;background:radial-gradient(#14996f,#0a5541);display:grid;place-content:center;text-align:center;border:7px solid var(--gold);box-shadow:0 0 36px #ff2e8877}
+#pot{font:400 40px/1 Bungee,Impact,sans-serif;color:var(--gold)}
+.seat{position:absolute;width:25%;transform:translate(-50%,-50%);background:var(--card);border:2px solid var(--line);border-radius:12px;text-align:center;padding:7px 4px;transition:box-shadow .2s,scale .2s}
+.seat b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat span{font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
+.seat.on{border-color:var(--cyan);box-shadow:0 0 18px var(--cyan);scale:1.1}
+.seat.out{opacity:.5}
+.seat.hit{animation:hit .5s}
+@keyframes hit{40%{scale:1.25;background:var(--hot)}}
+#dice{display:flex;justify-content:center;gap:24px;height:96px;align-items:center;perspective:600px}
+.die{width:68px;height:68px;position:relative;transform-style:preserve-3d;transition:transform 1.1s cubic-bezier(.2,.8,.25,1)}
+.die i{position:absolute;inset:0;border-radius:12px;background:#fff8e1;border:3px solid var(--gold);display:grid;place-content:center;font:400 34px Bungee,Impact,sans-serif;font-style:normal;color:#14082b;backface-visibility:hidden}
+#msg{min-height:3em;color:var(--fg);font-weight:600}
+.confetti{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none;animation:fall 2.6s linear forwards}
+@keyframes fall{to{transform:translateY(105vh) rotate(900deg)}}
+@media (prefers-reduced-motion:reduce){.die{transition:none}.confetti{display:none}.seat.hit{animation:none}}
+</style>
+<main>
+<h1>Left Center Right</h1>
+<div class="two"><button id="mLocal" aria-pressed="true">This phone</button><button id="mOnline" aria-pressed="false">Online table</button></div>
+<section id="setup">
+  <p id="hint"></p>
+  <div id="seats"></div>
+  <input id="myName" maxlength="14" placeholder="Your nickname" aria-label="Your nickname" hidden>
+  <button id="join" hidden>Take a seat</button>
+  <button id="add">Add player</button>
+  <button id="start" class="big">Start game</button>
+</section>
+<section id="game" hidden>
+  <div id="table"></div>
+  <div id="dice"></div>
+  <p id="msg" aria-live="polite"></p>
+  <button id="go" class="big">Roll</button>
+  <button id="quit">Back to lobby</button>
+</section>
+<button id="mute">Sound on</button>
+<p><b>L</b> pass left, <b>R</b> pass right, <b>C</b> to the center, <b>●</b> keep. Everyone starts with three $100 bills. Roll one die per bill, up to 3. Last player holding money wins the pot.</p>
+<details style="text-align:center"><summary style="cursor:pointer;font-weight:700">🫙 Tip jar</summary>
+<p style="margin-top:8px"><a href="https://venmo.com/u/maltenburger" target="_blank" rel="noopener" style="color:var(--cyan)">Venmo @maltenburger</a> <button id="tip">Copy</button></p></details>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const FACES=['L','C','R','●','●','●'];
+const ROT=[[0,0],[0,180],[0,-90],[0,90],[-90,0],[90,0]];
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const fresh=players=>({players,phase:'lobby',chips:[],pot:0,turn:0,seq:0,last:null,msg:''});
+let local=fresh([1,2,3].map(i=>({name:'Player '+i,bot:false,id:''})));
+try{const p=JSON.parse(localStorage.getItem('lcr'));if(Array.isArray(p)&&p.length>=3)local.players=p.slice(0,8).map(x=>({name:String(x.name),bot:!!x.bot,id:''}))}catch(e){}
+let mode='local',remote=null,S=local,shownSeq=0,anim=false,botT,doc,me='',canWrite=true,netNote='Connecting to the online table…';
+
+/* sound */
+let ac,muted=false;
+function beep(f,d,delay=0,type='square',v=.06){
+  if(muted||!ac)return;const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d);
+}
+addEventListener('pointerdown',()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}},{capture:true});
+/* announcer: the device's own text-to-speech */
+let primed=false;
+function say(text){
+  if(muted||!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text.replace('🏆',''));u.rate=1.1;u.pitch=1.1;u.lang='en-US';speechSynthesis.speak(u);
+}
+addEventListener('click',()=>{if(!primed&&window.speechSynthesis){primed=true;speechSynthesis.speak(new SpeechSynthesisUtterance(' '))}},{capture:true});
+/* slot machine: spinning reel notes, then a soft thunk as each die stops */
+const rattle=k=>{for(let i=0;i<18;i++){const t=i*.04+i*i*.0007;beep([523,659,784,988][i%4],.035,t,'square',.05);beep(90,.025,t,'sawtooth',.07)}
+  for(let j=0;j<k;j++){const t=.95+j*.17;beep(110,.07,t,'triangle',.16)}};
+function party(){
+  [523,659,784,1047,784,1047].forEach((f,i)=>beep(f,.25,i*.13,'triangle',.15));
+  for(let i=0;i<90;i++){const c=el('div','confetti');c.style.left=Math.random()*97+'vw';c.style.background=['#ffd23f','#ff2e88','#27e0d0','#fff'][i%4];c.style.animationDelay=Math.random()*.8+'s';document.body.append(c);setTimeout(()=>c.remove(),3600)}
+}
+
+/* dice */
+const rnd=()=>Math.random()*6|0;
+function showDice(idx,spin){
+  const dice=idx.map(()=>{const d=el('div','die');
+    ['rotateY(0deg)','rotateY(180deg)','rotateY(90deg)','rotateY(-90deg)','rotateX(90deg)','rotateX(-90deg)'].forEach((r,i)=>{const f=el('i','',FACES[i]);f.style.transform=r+' translateZ(34px)';d.append(f)});
+    return d});
+  $('dice').replaceChildren(...dice);
+  const turnTo=(d,i,extra)=>d.style.transform='rotateX('+(ROT[idx[i]][0]+extra)+'deg) rotateY('+(ROT[idx[i]][1]+extra)+'deg)';
+  if(!spin){dice.forEach((d,i)=>turnTo(d,i,0));return}
+  dice.forEach(d=>d.style.transform='rotateX(0deg) rotateY(0deg)');
+  void $('dice').offsetWidth;
+  dice.forEach((d,i)=>turnTo(d,i,720+360*i));rattle(idx.length);
+}
+
+/* rules */
+const nm=(s,i)=>s.players[i].name;
+function step(s){
+  const n=s.players.length,t=s.turn,left=(t+1)%n,right=(t+n-1)%n,chips=s.chips.slice();
+  const dice=Array.from({length:Math.min(3,chips[t])},rnd);
+  let l=0,r=0,c=0;dice.forEach(v=>{if(v===0)l++;if(v===1)c++;if(v===2)r++});
+  chips[t]-=l+r+c;chips[left]+=l;chips[right]+=r;
+  const out=[];if(l)out.push('$'+l*100+' to '+nm(s,left));if(r)out.push('$'+r*100+' to '+nm(s,right));if(c)out.push('$'+c*100+' to the center');
+  let msg=nm(s,t)+(out.length?' passes '+out.join(', ')+'.':' keeps everything!');
+  const alive=chips.map((v,i)=>v?i:-1).filter(i=>i>=0);
+  let turn=t,phase='play';
+  if(alive.length===1){phase='over';turn=alive[0];msg+=' 🏆 '+nm(s,turn)+' WINS $'+(s.pot+c)*100+'!'}
+  else do{turn=(turn+1)%n}while(!chips[turn]);
+  const hit=[l?left:-1,r?right:-1].filter(i=>i>=0);
+  return {...s,chips,pot:s.pot+c,turn,phase,msg,seq:s.seq+1,last:{dice,hit}};
+}
+const deal=s=>({...s,phase:'play',chips:s.players.map(()=>3),pot:0,turn:0,last:null,msg:s.players[0].name+' goes first.'});
+
+/* state flow */
+async function commit(s){
+  if(mode==='local'){local=s;receive(s);return}
+  try{await doc.set(s)}catch(e){netNote="That move didn't save. You may only have view access.";render()}
+}
+function receive(s){
+  S=s;
+  if(anim)return;
+  if(s.last&&s.seq>shownSeq){
+    shownSeq=s.seq;anim=true;clearTimeout(botT);
+    showDice(s.last.dice,true);$('go').disabled=true;$('msg').textContent='Rolling…';
+    setTimeout(()=>{anim=false;const now=S;render();
+      if(now.seq===s.seq){
+        const seats=$('table').querySelectorAll('.seat');s.last.hit.forEach(i=>seats[i]&&seats[i].classList.add('hit'));
+        if(s.last.hit.length)beep(880,.12,0,'sine',.12);
+        if(s.phase==='over')party();
+        say(s.msg);
+      }else receive(now);
+    },1500);
+    return;
+  }
+  shownSeq=s.seq;render();
+}
+function render(){
+  if(anim)return;clearTimeout(botT);
+  const s=S,online=mode==='online',lobby=s.phase==='lobby';
+  const mine=online?s.players.findIndex(p=>p.id===me):-1,n=s.players.length;
+  const act=!online||(mine>=0&&canWrite);
+  $('mLocal').setAttribute('aria-pressed',!online);$('mOnline').setAttribute('aria-pressed',online);
+  $('setup').hidden=!lobby;$('game').hidden=lobby;
+  if(lobby){
+    $('hint').textContent=online?(netNote||(!canWrite?'You can watch, but need edit access to sit down. Ask the owner.':n+' seated. Need at least 3.')):'3 to 8 players, in seating order going left.';
+    if(!$('seats').contains(document.activeElement)){
+      $('seats').replaceChildren(...s.players.map((p,i)=>{
+        const r=el('div','row'),x=el('button','','✕');x.setAttribute('aria-label','Remove '+p.name);
+        x.disabled=!(online?canWrite&&!netNote&&(p.id===me||p.bot):n>3);
+        x.onclick=()=>commit({...S,players:S.players.filter((_,j)=>j!==i)});
+        if(online){r.append(el('b','',p.name+(p.id===me?' (you)':'')),el('span','',p.bot?'Computer':'Human'),x);return r}
+        const inp=el('input');inp.id='n'+i;inp.value=p.name;inp.maxLength=14;inp.setAttribute('aria-label','Name of player '+(i+1));inp.oninput=()=>p.name=inp.value;
+        const b=el('button','',p.bot?'Computer':'Human');b.onclick=()=>{p.bot=!p.bot;render()};
+        r.append(inp,b,x);return r}));
+    }
+    const sit=online&&mine<0&&canWrite&&!netNote&&n<8;
+    $('join').hidden=$('myName').hidden=!sit;
+    $('add').textContent=online?'Add computer player':'Add player';
+    $('add').disabled=n>=8||(online&&(!act||!!netNote));
+    $('start').disabled=n<3||!act||(online&&!!netNote);
+    return;
+  }
+  $('join').hidden=$('myName').hidden=true;
+  const felt=el('div');felt.id='felt';const pot=el('div','','$'+s.pot*100);pot.id='pot';felt.append(pot,el('div','','in the pot'));
+  const rot=mine>0?mine:0;
+  $('table').replaceChildren(felt,...s.players.map((p,i)=>{
+    const a=Math.PI/2+((i-rot+n)%n)*2*Math.PI/n,d=el('div','seat'+(i===s.turn?' on':'')+(s.chips[i]?'':' out'));
+    const w=n<=4?34:n<=6?30:26;d.style.width=w+'%';d.style.fontSize=(n<=4?18:n<=6?16:14)+'px';d.style.left=50+(50-w/2)*Math.cos(a)+'%';d.style.top=50+39*Math.sin(a)+'%';
+    d.append(el('b','',p.name),el('span','','💵 $'+s.chips[i]*100));return d}));
+  $('msg').textContent=netNote&&online?netNote:s.msg+(s.phase==='play'?' '+nm(s,s.turn)+"'s turn.":'');
+  $('quit').disabled=!act;
+  const p=s.players[s.turn],go=$('go');
+  if(s.phase==='over'){go.textContent='Run it back';go.disabled=!act;return}
+  if(p.bot){
+    const driver=!online||(act&&s.players.find(q=>!q.bot)?.id===me);
+    go.textContent=driver?p.name+' is rolling':'Roll for '+p.name;go.disabled=driver||!act;
+    if(driver)botT=setTimeout(()=>commit(step(S)),1000);
+  }else if(!online||p.id===me){go.textContent='Roll it!';go.disabled=!act}
+  else{go.textContent='Roll for '+p.name+' (away)';go.disabled=!act}
+}
+function setMode(m){
+  if(anim)return;mode=m;S=m==='local'?local:(remote||fresh([]));shownSeq=S.seq;$('dice').replaceChildren();$('seats').replaceChildren();render();
+}
+$('tip').onclick=async()=>{try{await navigator.clipboard.writeText('@maltenburger');$('tip').textContent='Copied'}catch(e){$('tip').textContent='@maltenburger'}};
+$('mLocal').onclick=()=>setMode('local');
+$('mOnline').onclick=()=>setMode('online');
+$('mute').onclick=()=>{muted=!muted;if(muted&&window.speechSynthesis)speechSynthesis.cancel();$('mute').textContent=muted?'Sound off':'Sound on'};
+$('add').onclick=()=>{let k=S.players.length+1,name;do{name=(mode==='online'?'Bot ':'Player ')+k++}while(S.players.some(p=>p.name===name));commit({...S,players:[...S.players,{name,bot:mode==='online',id:''}]})};
+$('start').onclick=()=>{
+  const s={...S,players:S.players.map((p,i)=>({...p,name:p.name.trim()||'Player '+(i+1)}))};
+  if(mode==='local'){try{localStorage.setItem('lcr',JSON.stringify(s.players))}catch(e){}}
+  commit(deal(s));
+};
+$('go').onclick=()=>{if(anim)return;$('go').disabled=true;commit(S.phase==='over'?deal(S):step(S))};
+$('quit').onclick=()=>{clearTimeout(botT);commit({...S,phase:'lobby',last:null})};
+$('join').onclick=async()=>{
+  const name=$('myName').value.trim();if(!name){$('myName').focus();return}
+  $('join').disabled=true;
+  try{
+    const lease=await doc.acquire({holder:me,ttlMs:3000});
+    if(lease.acquired){
+      const snap=await doc.get(),s=snap.exists?snap.data():fresh([]);
+      if(s.players.length<8&&!s.players.some(p=>p.id===me))await doc.set({...s,players:[...s.players,{name,bot:false,id:me}]});
+    }else{netNote='Someone else is sitting down. Try again.';render();setTimeout(()=>{netNote='';render()},3000)}
+  }catch(e){netNote="Couldn't take a seat. You may only have view access.";render()}
+  $('join').disabled=false;
+};
+render();
+
+(async()=>{
+  const off=t=>{netNote=t;if(mode==='online')render()};
+  const c=window.claude;
+  const db=c&&await c.use('db'),user=c&&await c.use('user');
+  if(!db||!user){off('Online play needs you to be signed in to Claude and have this game shared with you.');return}
+  me=await user.id();
+  if(!me){off('Sign in to Claude to play online.');return}
+  canWrite=(await user.can('data.write'))!==false;
+  doc=db.doc('game/table');
+  const slow=setTimeout(()=>off("Can't reach the online table yet."),10000);
+  doc.onSnapshot(snap=>{
+    const d=snap.exists?snap.data():null;
+    remote=d&&Array.isArray(d.players)?d:fresh([]);
+    if(!snap.metadata.fromCache){clearTimeout(slow);netNote=''}
+    if(mode==='online')receive(remote);
+  },()=>{clearTimeout(slow);off('Lost the online table.')});
+})();
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+/* Outside claude.ai: the host's phone holds the table, friends connect with a 4-letter code.
+   A public PeerJS server only introduces the phones. Voice is direct phone-to-phone audio. */
+(()=>{
+if(window.claude)return;
+const PRE='mets-lcr-table-';
+me='g'+Math.random().toString(36).slice(2,10);
+let peer,conn,conns=new Set(),table=null,code='',hosting=false,listener,status='';
+let vStream,vPeer,vPid='',vMuted=false,vBusy=false,vNote='';const calls=new Map();
+netNote='Host a table, or type a code and join one.';
+
+const bar=el('section');bar.hidden=true;
+const codeIn=el('input');codeIn.maxLength=4;codeIn.placeholder='Table code';codeIn.setAttribute('aria-label','Table code');codeIn.autocapitalize='characters';
+const hostB=el('button','','Host a table'),joinB=el('button','','Join table'),label=el('p'),vB=el('button','','Join voice'),mB=el('button','','Mute mic'),vStat=el('p'),audios=el('div');
+const pick=el('div','two'),vrow=el('div','two');pick.append(hostB,joinB);vrow.append(vB,mB);
+bar.append(label,codeIn,pick,vrow,vStat,audios);$('setup').before(bar);
+
+const notify=()=>{remote=table;if(mode==='online')receive(table)};
+const broadcast=()=>conns.forEach(c=>c.open&&c.send({doc:table}));
+const publish=()=>{notify();broadcast()};
+function reset(msg){
+  stopVoice();const old=peer;peer=conn=null;conns=new Set();table=null;code='';hosting=false;
+  if(old)old.destroy();
+  shownSeq=0;remote=fresh([]);netNote=msg;if(mode==='online'){S=remote;render()}
+}
+function seatVoice(id,pid){
+  if(!table)return;const voice={...table.voice};
+  if(pid)voice[id]=String(pid).slice(0,64);else delete voice[id];
+  table={...table,voice};publish();
+}
+function accept(from,d){ /* host applies a friend's move */
+  if(!d||!Array.isArray(d.players)||d.players.length>8)return;
+  const mine=d.players.find(p=>p.id===from),seated=table.players.some(p=>p.id===from);
+  if(d.phase==='lobby'&&table.phase==='lobby'&&mine&&!seated){ /* sitting down: add only that seat */
+    if(table.players.length<8)table={...table,players:[...table.players,{name:String(mine.name).slice(0,14),bot:false,id:from}]};
+  }else if(seated&&d.seq>=table.seq)table={...d,voice:table.voice};
+  publish();
+}
+function host(){
+  reset('Setting up your table…');
+  const A='ABCDEFGHJKLMNPQRSTUVWXYZ';code=Array.from({length:4},()=>A[Math.random()*A.length|0]).join('');
+  const p=peer=new Peer(PRE+code,window.PEER_OPTS);
+  p.on('open',()=>{if(peer!==p)return;hosting=true;table={...fresh([]),voice:{}};netNote='';publish()});
+  p.on('error',()=>{if(peer===p&&!hosting)reset("Couldn't open a table. Try again.")});
+  p.on('connection',k=>{
+    k.on('open',()=>{conns.add(k);k.send({doc:table})});
+    k.on('data',m=>{const from=k.metadata&&k.metadata.id;if(!from||from===me)return;if('voice' in m)seatVoice(from,m.voice);else accept(from,m.set)});
+    k.on('close',()=>{conns.delete(k);if(k.metadata)seatVoice(k.metadata.id,null)});
+  });
+}
+function join(){
+  const c=codeIn.value.trim().toUpperCase();if(c.length!==4){codeIn.focus();return}
+  reset('Joining '+c+'…');code=c;
+  const p=peer=new Peer(window.PEER_OPTS);
+  const timer=setTimeout(()=>{if(peer===p&&!table)reset("Couldn't reach that table. Check the code.")},15000);
+  p.on('open',()=>{const k=conn=p.connect(PRE+c,{metadata:{id:me},reliable:true});
+    k.on('data',m=>{if(peer!==p)return;clearTimeout(timer);table=m.doc;netNote='';notify()});
+    k.on('close',()=>{if(peer===p)reset('The host left. Host a new table or join another.')});
+  });
+  p.on('error',e=>{if(peer===p&&e.type==='peer-unavailable')reset('No table with that code.')});
+}
+const send=m=>{if(conn&&conn.open)conn.send(m);else throw new Error('not connected')};
+doc={
+  async get(){return{exists:!!table,data:()=>structuredClone(table)}},
+  async set(d){if(hosting){table={...structuredClone(d),voice:table.voice};publish()}else send({set:d})},
+  async acquire(){return{acquired:true}}
+};
+
+/* voice */
+function drop(id){const c=calls.get(id);if(!c)return;calls.delete(id);c.call.close();if(c.audio)c.audio.remove()}
+function tellVoice(pid){try{if(hosting)seatVoice(me,pid);else send({voice:pid})}catch(e){}}
+function stopVoice(){
+  if(vPid&&table)tellVoice(null);
+  [...calls.keys()].forEach(drop);if(vStream)vStream.getTracks().forEach(t=>t.stop());
+  const old=vPeer;vStream=vPeer=null;vPid='';vMuted=false;vBusy=false;if(old)old.destroy();
+}
+function hook(id,call){
+  const entry={call,pid:call.peer};calls.set(id,entry);
+  call.on('stream',st=>{if(calls.get(id)!==entry)return;
+    if(!entry.audio){entry.audio=document.createElement('audio');entry.audio.autoplay=true;entry.audio.setAttribute('playsinline','');audios.append(entry.audio)}
+    entry.audio.srcObject=st;entry.audio.play().catch(()=>{vNote='Tap anywhere to hear the others.';panel()})});
+  call.on('close',()=>{if(calls.get(id)===entry){drop(id);panel()}});
+}
+function sync(){
+  if(!vStream||!vPid||!table)return;const roster=table.voice||{};
+  for(const [id,c] of calls)if(roster[id]!==c.pid)drop(id);
+  /* one side places each call so two phones never ring each other at once */
+  for(const q of table.players){const pid=roster[q.id];if(q.id!==me&&pid&&!calls.has(q.id)&&me<q.id){const call=vPeer.call(pid,vStream);if(call)hook(q.id,call)}}
+}
+vB.onclick=async()=>{
+  vNote='';if(vStream){stopVoice();panel();return}
+  vBusy=true;panel();const at=code;
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    if(at!==code){st.getTracks().forEach(t=>t.stop());return}
+    vStream=st;const p=vPeer=new Peer(window.PEER_OPTS);
+    p.on('open',id=>{if(vPeer!==p)return;vPid=id;vBusy=false;tellVoice(id);panel()});
+    p.on('call',call=>{const roster=table&&table.voice||{},from=Object.keys(roster).find(k=>roster[k]===call.peer);
+      if(vPeer!==p||!from){call.close();return}drop(from);call.answer(vStream);hook(from,call)});
+    p.on('error',e=>{if(vPeer!==p||e.type==='peer-unavailable')return;stopVoice();vNote='Voice could not connect. Try again.';panel()});
+  }catch(e){stopVoice();vNote=e&&e.name==='NotAllowedError'?'Microphone was blocked. Allow it in your browser settings.':'No microphone is available.';panel()}
+};
+mB.onclick=()=>{vMuted=!vMuted;vStream.getAudioTracks().forEach(t=>t.enabled=!vMuted);panel()};
+addEventListener('click',()=>{if(vNote.startsWith('Tap anywhere')){vNote='';calls.forEach(c=>c.audio&&c.audio.play().catch(()=>{}));panel()}});
+
+function panel(){
+  bar.hidden=mode!=='online';
+  const on=!!table,seated=on&&table.players.some(p=>p.id===me);
+  label.textContent=on?'Table code: '+code+(hosting?' (keep this screen open)':''):'';label.hidden=!on;
+  codeIn.hidden=pick.hidden=on;
+  if(!seated&&vStream)stopVoice();
+  vrow.hidden=vStat.hidden=!seated;
+  vB.textContent=vBusy?'Starting…':vStream?'Leave voice':'Join voice';vB.disabled=vBusy;
+  mB.textContent=vMuted?'Unmute mic':'Mute mic';mB.disabled=!vStream;
+  const n=on?table.players.filter(p=>p.id!==me&&(table.voice||{})[p.id]).length:0;
+  vStat.textContent=vNote||(vStream?(vMuted?'Your mic is muted. ':'Your mic is on. '):'')+n+' other'+(n===1?'':'s')+' in voice.';
+}
+hostB.onclick=()=>{if(window.Peer)host();else{netNote='Online play failed to load. Reload the page.';render()}};
+joinB.onclick=()=>{if(window.Peer)join();else{netNote='Online play failed to load. Reload the page.';render()}};
+const base=render;render=function(){base();panel();sync()};
+remote=fresh([]);render();
+})();
+</script>
