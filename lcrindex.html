@@ -43,15 +43,19 @@ button:disabled{opacity:.45;cursor:default}
 .seat span{font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
 .seat.on{border-color:var(--cyan);box-shadow:0 0 18px var(--cyan);scale:1.1}
 .seat.out{opacity:.5}
-.seat.hit{animation:hit .5s}
-@keyframes hit{40%{scale:1.25;background:var(--hot)}}
+.seat.hit{animation:hit .55s ease-in-out}
+@keyframes hit{50%{scale:1.35;background:var(--hot);box-shadow:0 0 28px 8px var(--gold)}}
+#felt.hit{animation:pot .55s ease-in-out}
+@keyframes pot{50%{scale:1.1;box-shadow:0 0 44px 18px var(--gold)}}
+.gain{position:absolute;left:50%;bottom:100%;translate:-50% 0;background:var(--gold);color:#2a1600;border-radius:9px;padding:1px 7px;font:700 14px Inter,system-ui,sans-serif;white-space:nowrap;z-index:2}
+#felt .gain{bottom:12%}
 #dice{display:flex;justify-content:center;gap:24px;height:96px;align-items:center;perspective:600px}
 .die{width:68px;height:68px;position:relative;transform-style:preserve-3d;transition:transform 1.1s cubic-bezier(.2,.8,.25,1)}
 .die i{position:absolute;inset:0;border-radius:12px;background:#fff8e1;border:3px solid var(--gold);display:grid;place-content:center;font:400 34px Bungee,Impact,sans-serif;font-style:normal;color:#14082b;backface-visibility:hidden}
 #msg{min-height:3em;color:var(--fg);font-weight:600}
 .confetti{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none;animation:fall 2.6s linear forwards}
 @keyframes fall{to{transform:translateY(105vh) rotate(900deg)}}
-@media (prefers-reduced-motion:reduce){.die{transition:none}.confetti{display:none}.seat.hit{animation:none}}
+@media (prefers-reduced-motion:reduce){.die{transition:none}.confetti{display:none}.seat.hit,#felt.hit{animation:none}}
 </style>
 <main>
 <h1>LCR</h1>
@@ -71,6 +75,7 @@ button:disabled{opacity:.45;cursor:default}
   <button id="go" class="big">Roll</button>
   <button id="quit">Back to lobby</button>
 </section>
+<button id="leave" hidden>Leave table</button>
 <button id="mute">Sound on</button>
 <p><b>L</b> pass left, <b>R</b> pass right, <b>C</b> to the center, <b>●</b> keep. Everyone starts with three $100 bills. Roll one die per bill, up to 3. Last player holding money wins the pot.</p>
 <details style="text-align:center"><summary style="cursor:pointer;font-weight:700">🫙 Tip jar</summary>
@@ -84,7 +89,7 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 const fresh=players=>({players,phase:'lobby',chips:[],pot:0,turn:0,seq:0,last:null,msg:''});
 let local=fresh([1,2,3].map(i=>({name:'Player '+i,bot:false,id:''})));
 try{const p=JSON.parse(localStorage.getItem('lcr'));if(Array.isArray(p)&&p.length>=3)local.players=p.slice(0,8).map(x=>({name:String(x.name),bot:!!x.bot,id:''}))}catch(e){}
-let mode='local',remote=null,S=local,shownSeq=0,anim=false,botT,doc,me='',canWrite=true,netNote='Connecting to the online table…';
+let armed='',armedAt=0,armT,mode='local',remote=null,S=local,shownSeq=0,anim=false,botT,doc,me='',canWrite=true,netNote='Connecting to the online table…';
 
 /* sound */
 let ac,muted=false;
@@ -129,15 +134,37 @@ function step(s){
   let turn=t,phase='play';
   if(alive.length===1){phase='over';turn=alive[0];msg+=' 🏆 '+nm(s,turn)+' WINS $'+(s.pot+c)*100+'!'}
   else do{turn=(turn+1)%n}while(!chips[turn]);
-  const hit=[l?left:-1,r?right:-1].filter(i=>i>=0);
-  return {...s,chips,pot:s.pot+c,turn,phase,msg,seq:s.seq+1,last:{dice,hit}};
+  const moves=[[left,l],[right,r],[-1,c]].filter(m=>m[1]);
+  return {...s,chips,pot:s.pot+c,turn,phase,msg,seq:s.seq+1,last:{dice,moves}};
 }
 const deal=s=>({...s,phase:'play',chips:s.players.map(()=>3),pot:0,turn:0,last:null,msg:s.players[0].name+' goes first.'});
 
+/* a player walks away: their money goes to the pot */
+function without(s,i){
+  const players=s.players.filter((_,j)=>j!==i);
+  if(s.phase==='lobby')return {...s,players};
+  const n=players.length,chips=s.chips.filter((_,j)=>j!==i),pot=s.pot+s.chips[i];
+  const alive=chips.map((v,j)=>v?j:-1).filter(j=>j>=0);
+  if(n<2||!alive.length)return {...s,players,phase:'lobby',last:null};
+  let turn=s.turn>i?s.turn-1:s.turn%n,phase=s.phase,msg=s.players[i].name+' left the game.';
+  if(alive.length===1){if(phase==='play')msg+=' 🏆 '+players[alive[0]].name+' WINS $'+pot*100+'!';turn=alive[0];phase='over'}
+  else while(!chips[turn])turn=(turn+1)%n;
+  return {...s,players,chips,pot,turn,phase,msg,last:null};
+}
 /* state flow */
 async function commit(s){
   if(mode==='local'){local=s;receive(s);return}
   try{await doc.set(s)}catch(e){netNote="That move didn't save. You may only have view access.";render()}
+}
+/* pulse where the money went, once for every $100 */
+function flash(moves){
+  const seats=$('table').querySelectorAll('.seat');let k=0;
+  moves.forEach(([to,x])=>{
+    const t=to<0?$('felt'):seats[to];if(!t)return;
+    t.style.animationIterationCount=x;t.classList.add('hit');
+    t.append(el('em','gain','+$'+x*100));
+    for(let i=0;i<x;i++)beep(880,.1,k++*.18,'sine',.1);
+  });
 }
 function receive(s){
   S=s;
@@ -147,8 +174,7 @@ function receive(s){
     showDice(s.last.dice,true);$('go').disabled=true;$('msg').textContent='Rolling…';
     setTimeout(()=>{anim=false;const now=S;render();
       if(now.seq===s.seq){
-        const seats=$('table').querySelectorAll('.seat');s.last.hit.forEach(i=>seats[i]&&seats[i].classList.add('hit'));
-        if(s.last.hit.length)beep(880,.12,0,'sine',.12);
+        flash(s.last.moves||[]);
         if(s.phase==='over')party();
       }else receive(now);
     },1500);
@@ -163,6 +189,7 @@ function render(){
   const act=!online||(mine>=0&&canWrite);
   $('mLocal').setAttribute('aria-pressed',!online);$('mOnline').setAttribute('aria-pressed',online);
   $('setup').hidden=!lobby;$('game').hidden=lobby;
+  $('leave').hidden=!(online&&mine>=0&&canWrite);if(!leaving)$('leave').textContent='Leave table';
   if(lobby){
     $('hint').textContent=online?(netNote||(!canWrite?'You can watch, but need edit access to sit down. Ask the owner.':n+' seated. Need at least 3.')):'3 to 8 players, in seating order going left.';
     if(!$('seats').contains(document.activeElement)){
@@ -191,14 +218,15 @@ function render(){
     d.append(el('b','',p.name),el('span','','💵 $'+s.chips[i]*100));return d}));
   $('msg').textContent=netNote&&online?netNote:s.msg+(s.phase==='play'?' '+nm(s,s.turn)+"'s turn.":'');
   $('quit').disabled=!act;
-  const p=s.players[s.turn],go=$('go');
+  const p=s.players[s.turn],go=$('go');go.dataset.other='';
   if(s.phase==='over'){go.textContent='Run it back';go.disabled=!act;return}
   if(p.bot){
     const driver=!online||(act&&s.players.find(q=>!q.bot)?.id===me);
-    go.textContent=driver?p.name+' is rolling':'Roll for '+p.name;go.disabled=driver||!act;
-    if(driver)botT=setTimeout(()=>commit(step(S)),1000);
+    go.textContent=driver?p.name+' is rolling':'Roll for '+p.name;go.disabled=driver||!act;if(!driver)go.dataset.other=p.name;
+    if(driver)botT=setTimeout(()=>commit(step(S)),2200);
   }else if(!online||p.id===me){go.textContent='Roll it!';go.disabled=!act}
-  else{go.textContent='Roll for '+p.name+' (away)';go.disabled=!act}
+  else{go.textContent='Roll for '+p.name+' (away)';go.disabled=!act;go.dataset.other=p.name}
+  if(go.dataset.other&&armed===s.seq+':'+s.turn)go.textContent='Tap again to roll for '+p.name;
 }
 function setMode(m){
   if(anim)return;mode=m;S=m==='local'?local:(remote||fresh([]));shownSeq=S.seq;$('dice').replaceChildren();$('seats').replaceChildren();render();
@@ -213,8 +241,24 @@ $('start').onclick=()=>{
   if(mode==='local'){try{localStorage.setItem('lcr',JSON.stringify(s.players))}catch(e){}}
   commit(deal(s));
 };
-$('go').onclick=()=>{if(anim)return;$('go').disabled=true;commit(S.phase==='over'?deal(S):step(S))};
+$('go').onclick=()=>{if(anim)return;
+  if($('go').dataset.other&&S.phase==='play'){
+    const key=S.seq+':'+S.turn;
+    if(armed!==key){armed=key;armedAt=Date.now();clearTimeout(armT);armT=setTimeout(()=>{armed='';render()},4000);$('go').textContent='Tap again to roll for '+$('go').dataset.other;return}
+    if(Date.now()-armedAt<500)return; /* a double tap doesn't count */
+    armed='';clearTimeout(armT);
+  }
+  $('go').disabled=true;commit(S.phase==='over'?deal(S):step(S))};
 $('quit').onclick=()=>{clearTimeout(botT);commit({...S,phase:'lobby',last:null})};
+let leaving=0;
+$('leave').onclick=async()=>{
+  if(anim)return;const b=$('leave');
+  if(!leaving){b.textContent='Tap again to leave';leaving=setTimeout(()=>{leaving=0;render()},4000);return}
+  clearTimeout(leaving);leaving=0;b.textContent='Leave table';clearTimeout(botT);
+  const i=S.players.findIndex(p=>p.id===me);
+  if(i>=0&&!window.lcrHosting?.())await commit(without(S,i));
+  window.lcrLeave?.();
+};
 $('join').onclick=async()=>{
   const name=$('myName').value.trim();if(!name){$('myName').focus();return}
   $('join').disabled=true;
@@ -361,9 +405,12 @@ shareB.onclick=async()=>{
 };
 function invited(){const m=location.hash.match(/^#join-([A-Z]{4})$/i);if(!m)return;mode='online';codeIn.value=m[1].toUpperCase();history.replaceState(null,'',location.pathname+location.search);if(window.Peer)join()}
 addEventListener('hashchange',invited);
+window.lcrHosting=()=>hosting;
+window.lcrLeave=()=>setTimeout(()=>reset('You left the table. Host a table or join one.'),400);
 function panel(){
   bar.hidden=mode!=='online';
   const on=!!table,seated=on&&table.players.some(p=>p.id===me);
+  $('leave').hidden=mode!=='online'||!on;if(hosting&&$('leave').textContent==='Leave table')$('leave').textContent='Close table for everyone';
   label.textContent=on?'Table code: '+code+(hosting?' (keep this screen open)':''):'';label.hidden=!on;
   codeIn.hidden=pick.hidden=on;shareB.hidden=!on;if(shareB.textContent!=='Invite friends')setTimeout(()=>shareB.textContent='Invite friends',2000);
   if(!seated&&vStream)stopVoice();
